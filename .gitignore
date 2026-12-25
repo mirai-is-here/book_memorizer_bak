@@ -1,0 +1,15 @@
+node_modules/
+dist/
+
+# Local credentials and configuration
+.env
+.env.*
+*.local
+.npmrc
+*.key
+*.pem
+*.p12
+*.pfx
+
+# Local copies of private scripts, recordings, and study data
+/private-data/
