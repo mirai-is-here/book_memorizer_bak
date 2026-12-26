@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { isDialogue, loadRecordings, saveRecording, updateSection, practiceDate, type Script, type Section } from './library'
+import { useDialogueRecorder } from './useDialogueRecorder'
 
 interface Track {
   dialogueId: string
@@ -37,6 +38,7 @@ export function Practice({ script, section, onPlaybackSection, onUpdate }: Pract
   const [playbackStatus, setPlaybackStatus] = useState('')
   const player = useRef<HTMLAudioElement>(null)
   const playback = useRef<{ url: string; sectionId: string; remaining: Track[] } | null>(null)
+  const microphone = useDialogueRecorder(section.id, storeAudio, setError)
 
   useEffect(() => {
     let active = true
@@ -81,7 +83,7 @@ export function Practice({ script, section, onPlaybackSection, onUpdate }: Pract
 
   function playTracks([track, ...remaining]: Track[]) {
     const audio = player.current
-    if (!audio || !track) return
+    if (!audio || !track || microphone.capture) return
 
     stopPlayback()
     setError('')
@@ -110,8 +112,14 @@ export function Practice({ script, section, onPlaybackSection, onUpdate }: Pract
     }
   }
 
+  async function storeAudio(dialogueId: string, file: File) {
+    await saveRecording(dialogueId, file)
+    if (playback.current) stopPlayback()
+    setRecordings((files) => new Map(files).set(dialogueId, file))
+  }
+
   async function upload(dialogueId: string, file: File) {
-    if (!recordings || saving) return
+    if (!recordings || saving || microphone.capture) return
     if (file.size === 0 || (!file.type.startsWith('audio/') && !/\.(aac|flac|m4a|mp3|oga|ogg|opus|wav|webm)$/i.test(file.name))) {
       setError('再生する音声ファイルを選んでください。')
       return
@@ -120,9 +128,7 @@ export function Practice({ script, section, onPlaybackSection, onUpdate }: Pract
     setSaving(true)
     setError('')
     try {
-      await saveRecording(dialogueId, file)
-      if (playback.current) stopPlayback()
-      setRecordings((files) => new Map(files).set(dialogueId, file))
+      await storeAudio(dialogueId, file)
     } catch {
       setError('音声を保存できませんでした。ブラウザの空き容量を確認してください。')
     } finally {
@@ -160,7 +166,7 @@ export function Practice({ script, section, onPlaybackSection, onUpdate }: Pract
           </div>
         </div>
         <div className="actions playback-actions">
-          <button className="primary" type="button" disabled={!tracks.length}
+          <button className="primary" type="button" disabled={!tracks.length || !!microphone.capture}
             onClick={() => playTracks(tracks)}>▶ ここから連続再生</button>
           <button type="button" disabled={!playingId} onClick={() => stopPlayback('再生を停止しました。')}>停止</button>
           <button type="button" aria-pressed={hidden} disabled={!section.entries.some(isDialogue)}
@@ -179,6 +185,9 @@ export function Practice({ script, section, onPlaybackSection, onUpdate }: Pract
       }} />
 
       {error && <p className="panel error" role="alert">{error}</p>}
+      {!microphone.supported && section.entries.some(isDialogue) && (
+        <p className="muted">この環境ではマイク録音を利用できません。音声ファイルは登録できます。</p>
+      )}
       <ol className="sections">
         {section.entries.map((entry) => {
           if (!isDialogue(entry)) {
@@ -193,6 +202,7 @@ export function Practice({ script, section, onPlaybackSection, onUpdate }: Pract
           const number = ++dialogueNumber
           const file = recordings?.get(entry.id)
           const playing = playingId === entry.id
+          const capture = microphone.capture?.dialogueId === entry.id ? microphone.capture : null
           return (
             <li key={entry.id} className={playing ? 'panel section is-playing' : 'panel section'}>
               <h3>
@@ -204,13 +214,13 @@ export function Practice({ script, section, onPlaybackSection, onUpdate }: Pract
               </p>
               <div className="recording-row">
                 <div className="actions">
-                  <button type="button" disabled={!file} aria-label={`セリフ ${number} を再生`}
+                  <button type="button" disabled={!file || !!microphone.capture} aria-label={`セリフ ${number} を再生`}
                     onClick={() => {
                       if (file) playTracks([{ dialogueId: entry.id, sectionId: section.id, number, file }])
                     }}>▶ 再生</button>
                   <label className="upload-button">
                     <span>{file ? '音声を差し替え' : '音声を登録'}</span>
-                    <input type="file" accept="audio/*,.m4a,.webm,.opus" disabled={saving || !recordings}
+                    <input type="file" accept="audio/*,.m4a,.webm,.opus" disabled={saving || !recordings || !!microphone.capture}
                       aria-label={`セリフ ${number} の音声を${file ? '差し替え' : '登録'}`}
                       onChange={(event) => {
                         const selected = event.currentTarget.files?.[0]
@@ -218,11 +228,33 @@ export function Practice({ script, section, onPlaybackSection, onUpdate }: Pract
                         if (selected) void upload(entry.id, selected)
                       }} />
                   </label>
+                  {microphone.supported && !capture && (
+                    <button type="button" aria-label={`セリフ ${number} を録音`}
+                      disabled={!recordings || saving || !!microphone.capture}
+                      onClick={() => {
+                        stopPlayback()
+                        setError('')
+                        void microphone.start(entry.id, number)
+                      }}>{file ? '録音で差し替え' : '録音'}</button>
+                  )}
+                  {capture?.phase === 'recording' && (
+                    <button type="button" className="primary" onClick={microphone.finish}>停止して保存</button>
+                  )}
+                  {capture && capture.phase !== 'saving' && (
+                    <button type="button" onClick={microphone.cancel}>録音をキャンセル</button>
+                  )}
                 </div>
                 <span className="recording-name muted" title={file?.name}>
                   {file?.name ?? (recordings ? '音声未登録' : '音声を読み込み中…')}
                 </span>
               </div>
+              {capture && (
+                <p className="muted playback-note" role="status">
+                  {capture.phase === 'requesting' && 'マイクの許可を待っています…'}
+                  {capture.phase === 'recording' && '● 録音中'}
+                  {capture.phase === 'saving' && '録音を保存中…'}
+                </p>
+              )}
             </li>
           )
         })}
