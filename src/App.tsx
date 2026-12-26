@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { addScript, listScripts, parseScript, type Script } from './library'
 import { Practice } from './Practice'
 import { ScriptOverview } from './ScriptOverview'
+import { ScriptImport } from './ScriptImport'
 import { readRoute, scriptHref } from './routes'
 
 const sampleId = 'sample:until-the-rain-stops'
@@ -144,7 +145,7 @@ export function App() {
                 <li>
                   <a href={scriptHref(script.id)} aria-current={!sectionId ? 'page' : undefined}>
                     <strong>{script.title}</strong>
-                    <span>舞台設定・暗記進捗</span>
+                    <span>登場人物・暗記進捗</span>
                   </a>
                 </li>
               </ul>
@@ -202,7 +203,12 @@ export function App() {
               <p className="storage-note">台本・音声・学習記録はこのブラウザに保存されます。</p>
             </section>
           )}
-          {scripts && route.page === 'new' && <ScriptForm onCreate={openScript} />}
+          {scripts && route.page === 'new' && (
+            <>
+              <ScriptImport onCreate={openScript} />
+              <ScriptForm onCreate={openScript} />
+            </>
+          )}
           {script && !sectionId && <ScriptOverview key={script.id} script={script} onUpdate={updateScript} />}
           {script && section && (
             <Practice key={script.id} script={script} section={section} onUpdate={updateScript} />

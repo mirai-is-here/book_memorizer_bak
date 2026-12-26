@@ -27,7 +27,7 @@ function microphoneError(error: unknown): string {
   return '録音を開始できませんでした。マイクの設定を確認して、もう一度お試しください。'
 }
 
-function recordedFile(chunks: Blob[], mimeType: string, number: number): File {
+function recordedFile(chunks: Blob[], mimeType: string, number: string): File {
   const type = mimeType || chunks[0]?.type || ''
   const format = type.split(';', 1)[0].split('/')[1]
   const extension = format === 'mp4' ? 'm4a' : (format || 'audio')
@@ -71,7 +71,7 @@ export function useDialogueRecorder(
     return true
   }
 
-  async function start(dialogueId: string, number: number) {
+  async function start(dialogueId: string, number: string) {
     if (!supported || session.current) return
     const current: Session = { sectionId, saveRequested: false }
     session.current = current

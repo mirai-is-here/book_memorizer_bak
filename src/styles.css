@@ -184,6 +184,13 @@ h3 { font-size: 1.1rem; }
 .editor > p { margin: 9px 0 24px; }
 .editor form, .setting-form { display: grid; gap: 9px; }
 .setting-form { margin-top: 18px; }
+.setting-text, .stage-direction p { white-space: pre-wrap; overflow-wrap: anywhere; }
+.section-setting { margin: 12px 0; }
+.section-setting h3 { font-size: 0.9rem; }
+.character-list { margin: 8px 0 0; padding-inline-start: 20px; }
+.character-list li + li { margin-top: 6px; }
+.import-preview { display: grid; gap: 8px; overflow-wrap: anywhere; }
+.script-preview-sections { margin: 0; padding-inline-start: 24px; }
 .editor label, .setting-form label { font-size: 0.9rem; font-weight: 700; }
 .editor label:not(:first-child) { margin-top: 8px; }
 

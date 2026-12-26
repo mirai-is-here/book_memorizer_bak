@@ -2,6 +2,9 @@ export interface Dialogue {
   id: string
   kind: 'dialogue'
   speaker?: string
+  speakerId?: string
+  number?: string
+  reading?: string
   text: string
 }
 
@@ -12,8 +15,21 @@ interface StageDirection {
 }
 
 export type ScriptEntry = Dialogue | StageDirection
-type DraftEntry = Omit<StageDirection, 'id'> | Omit<Dialogue, 'id'>
-type DraftSection = { title: string; entries: DraftEntry[] }
+export type DraftEntry = Omit<StageDirection, 'id'> | Omit<Dialogue, 'id'>
+export type DraftSection = { title: string; setting?: string; entries: DraftEntry[] }
+
+export interface Character {
+  id: string
+  name: string
+  description?: string
+}
+
+export interface ScriptDocument {
+  title: string
+  setting?: string
+  characters?: Character[]
+  sections: DraftSection[]
+}
 
 export function isDialogue(entry: ScriptEntry): entry is Dialogue {
   return entry.kind === 'dialogue'
@@ -33,6 +49,7 @@ interface PracticeRecord {
 export interface Section extends PracticeRecord {
   id: string
   title: string
+  setting?: string
   entries: ScriptEntry[]
 }
 
@@ -42,6 +59,7 @@ export interface Script {
   title: string
   createdAt: number
   setting?: string
+  characters?: Character[]
   sections: Section[]
 }
 
@@ -175,17 +193,19 @@ export async function listScripts(): Promise<Script[]> {
 export async function addScript(
   title: string,
   sections: DraftSection[],
-  { savedId, setting }: { savedId?: string; setting?: string } = {},
+  { savedId, setting, characters }: { savedId?: string; setting?: string; characters?: Character[] } = {},
 ): Promise<Script> {
   const script: Script = {
     formatVersion: 2,
     id: savedId ?? crypto.randomUUID(),
     title,
     setting,
+    characters,
     createdAt: Date.now(),
     sections: sections.map((section) => ({
       id: crypto.randomUUID(),
       title: section.title,
+      setting: section.setting,
       entries: section.entries.map((entry) => ({ ...entry, id: crypto.randomUUID() })),
       practiceCount: 0,
       lastPracticedAt: null,

@@ -4,7 +4,7 @@ import { useDialogueRecorder } from './useDialogueRecorder'
 
 type Track = {
   dialogueId: string
-  number: number
+  number: string
 } & ({ kind: 'audio'; file: File } | { kind: 'speech'; text: string })
 
 type Playback = {
@@ -75,16 +75,17 @@ export function Practice({ script, section, onUpdate }: PracticeProps) {
   if (recordings) {
     for (const [index, { entry, sectionIndex }] of dialogues.entries()) {
       if (sectionIndex !== selectedIndex) continue
-      const details = { dialogueId: entry.id, number: index + 1 }
+      const details = { dialogueId: entry.id, number: entry.number ?? String(index + 1) }
       const file = recordings.get(entry.id)
       if (file) {
         tracks.set(entry.id, { ...details, kind: 'audio', file })
       } else if (speechSupported) {
-        tracks.set(entry.id, { ...details, kind: 'speech', text: entry.text })
+        tracks.set(entry.id, { ...details, kind: 'speech', text: entry.reading?.trim() || entry.text })
       }
     }
   }
   let dialogueNumber = dialogues.filter(({ sectionIndex }) => sectionIndex < selectedIndex).length
+  const speakerNames = new Map(script.characters?.map(({ id, name }) => [id, name]))
 
   const stopPlayback = useCallback((message = '') => {
     const previous = playback.current
@@ -182,7 +183,7 @@ export function Practice({ script, section, onUpdate }: PracticeProps) {
     }
   }
 
-  async function removeAudio(dialogueId: string, number: number) {
+  async function removeAudio(dialogueId: string, number: string) {
     if (!recordings?.has(dialogueId) || saving || microphone.capture) return
     if (!window.confirm(`セリフ ${number} の登録音声を削除しますか？`)) return
 
@@ -221,6 +222,12 @@ export function Practice({ script, section, onUpdate }: PracticeProps) {
     <>
       <section className="panel practice-heading" aria-labelledby="practice-title">
         <h2 id="practice-title">{section.title}</h2>
+        {section.setting && (
+          <div className="section-setting">
+            <h3>舞台設定</h3>
+            <p className="muted setting-text">{section.setting}</p>
+          </div>
+        )}
         <div className="study-row">
           <p className="muted">
             練習 {section.practiceCount} 回
@@ -270,7 +277,9 @@ export function Practice({ script, section, onUpdate }: PracticeProps) {
             )
           }
 
-          const number = ++dialogueNumber
+          dialogueNumber += 1
+          const number = entry.number ?? String(dialogueNumber)
+          const speaker = entry.speakerId ? speakerNames.get(entry.speakerId) : entry.speaker
           const file = recordings?.get(entry.id)
           const track = tracks.get(entry.id)
           const playing = playingId === entry.id
@@ -279,7 +288,7 @@ export function Practice({ script, section, onUpdate }: PracticeProps) {
             <li key={entry.id} className={playing ? 'panel section is-playing' : 'panel section'}>
               <h3>
                 セリフ {number}
-                {entry.speaker && <span className="speaker">{entry.speaker}</span>}
+                {speaker && <span className="speaker">{speaker}</span>}
               </h3>
               <p className={hidden ? 'passage hidden-passage' : 'passage'}>
                 {hidden ? 'セリフを非表示にしています' : entry.text}

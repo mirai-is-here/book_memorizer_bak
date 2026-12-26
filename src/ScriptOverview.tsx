@@ -1,6 +1,20 @@
 import { useState, type FormEvent } from 'react'
 import { isDialogue, practiceDate, updateSetting, type Script } from './library'
 import { scriptHref } from './routes'
+import { writeScriptMarkdown } from './scriptMarkdown'
+
+function downloadScript(script: Script) {
+  const file = new Blob([writeScriptMarkdown(script)], { type: 'text/markdown;charset=utf-8' })
+  const url = URL.createObjectURL(file)
+  const link = document.createElement('a')
+  const filename = script.title.replace(/[<>:"/\\|?*\x00-\x1f]/g, '_')
+  link.download = `${filename}.md`
+  link.href = url
+  document.body.append(link)
+  link.click()
+  link.remove()
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
 
 interface ScriptOverviewProps {
   script: Script
@@ -25,7 +39,7 @@ export function ScriptOverview({ script, onUpdate }: ScriptOverviewProps) {
       setSetting(updated.setting ?? '')
       setSaved(true)
     } catch {
-      setError('舞台設定を保存できませんでした。')
+      setError('台本全体のメモを保存できませんでした。')
     } finally {
       setSaving(false)
     }
@@ -34,15 +48,31 @@ export function ScriptOverview({ script, onUpdate }: ScriptOverviewProps) {
   return (
     <>
       <section className="panel" aria-labelledby="overview-title">
-        <h2 id="overview-title">{script.title}</h2>
+        <div className="page-heading">
+          <h2 id="overview-title">{script.title}</h2>
+          <button type="button" onClick={() => downloadScript(script)}>Markdown を書き出す</button>
+        </div>
+        {!!script.characters?.length && (
+          <section aria-labelledby="characters-title">
+            <h3 id="characters-title">登場人物</h3>
+            <ul className="character-list">
+              {script.characters.map((character) => (
+                <li key={character.id}>
+                  <strong>{character.name}</strong>
+                  {character.description && <p className="muted setting-text">{character.description}</p>}
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
         <form className="setting-form" onSubmit={saveSetting}>
-          <label htmlFor="stage-setting">舞台設定</label>
+          <label htmlFor="stage-setting">台本全体のメモ</label>
           <textarea id="stage-setting" rows={4} value={setting} disabled={saving}
             placeholder="時代・場所・登場人物など"
             onChange={(event) => { setSetting(event.currentTarget.value); setSaved(false); setError('') }} />
           <div className="actions">
             <button disabled={saving || setting.trim() === (script.setting ?? '')}>
-              {saving ? '保存中…' : '舞台設定を保存'}
+              {saving ? '保存中…' : 'メモを保存'}
             </button>
             {saved && <span role="status" className="muted">保存しました。</span>}
           </div>
