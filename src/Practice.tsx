@@ -2,20 +2,32 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { isDialogue, loadRecordings, saveRecording, updateSection, practiceDate, type Script, type Section } from './library'
 import { useDialogueRecorder } from './useDialogueRecorder'
 
-interface Track {
+type Track = {
   dialogueId: string
   sectionId: string
   number: number
-  file: File
-}
+} & ({ kind: 'audio'; file: File } | { kind: 'speech'; text: string })
 
-function releaseSource(audio: HTMLAudioElement | null, url: string | null) {
+type Playback = {
+  sectionId: string
+  remaining: Track[]
+} & ({ kind: 'audio'; url: string } | { kind: 'speech'; utterance: SpeechSynthesisUtterance })
+
+function releaseSource(audio: HTMLAudioElement | null, current: Playback | null) {
+  if (!current) return
+  if (current.kind === 'speech') {
+    current.utterance.onend = null
+    current.utterance.onerror = null
+    window.speechSynthesis.cancel()
+    return
+  }
+
   if (audio) {
     audio.pause()
     audio.removeAttribute('src')
     audio.load()
   }
-  if (url) URL.revokeObjectURL(url)
+  URL.revokeObjectURL(current.url)
 }
 
 interface PracticeProps {
@@ -37,8 +49,10 @@ export function Practice({ script, section, onPlaybackSection, onUpdate }: Pract
   const [playingId, setPlayingId] = useState<string | null>(null)
   const [playbackStatus, setPlaybackStatus] = useState('')
   const player = useRef<HTMLAudioElement>(null)
-  const playback = useRef<{ url: string; sectionId: string; remaining: Track[] } | null>(null)
+  const playback = useRef<Playback | null>(null)
   const microphone = useDialogueRecorder(section.id, storeAudio, setError)
+  const speechSupported = typeof window.speechSynthesis?.speak === 'function'
+    && typeof SpeechSynthesisUtterance === 'function'
 
   useEffect(() => {
     let active = true
@@ -54,23 +68,30 @@ export function Practice({ script, section, onPlaybackSection, onUpdate }: Pract
       active = false
       const previous = playback.current
       playback.current = null
-      releaseSource(audio, previous?.url ?? null)
+      releaseSource(audio, previous)
     }
   }, [originalDialogues])
 
   const selectedIndex = script.sections.findIndex(({ id }) => id === section.id)
-  const tracks = dialogues.flatMap(({ entry, sectionId, sectionIndex }, index): Track[] => {
-    const file = recordings?.get(entry.id)
-    return file && sectionIndex >= selectedIndex
-      ? [{ dialogueId: entry.id, sectionId, number: index + 1, file }]
-      : []
-  })
+  const tracks = new Map<string, Track>()
+  if (recordings) {
+    for (const [index, { entry, sectionId, sectionIndex }] of dialogues.entries()) {
+      if (sectionIndex < selectedIndex) continue
+      const details = { dialogueId: entry.id, sectionId, number: index + 1 }
+      const file = recordings.get(entry.id)
+      if (file) {
+        tracks.set(entry.id, { ...details, kind: 'audio', file })
+      } else if (speechSupported) {
+        tracks.set(entry.id, { ...details, kind: 'speech', text: entry.text })
+      }
+    }
+  }
   let dialogueNumber = dialogues.filter(({ sectionIndex }) => sectionIndex < selectedIndex).length
 
   const stopPlayback = useCallback((message = '') => {
     const previous = playback.current
     playback.current = null
-    releaseSource(player.current, previous?.url ?? null)
+    releaseSource(player.current, previous)
     setPlayingId(null)
     setPlaybackStatus(message)
   }, [])
@@ -86,19 +107,47 @@ export function Practice({ script, section, onPlaybackSection, onUpdate }: Pract
     if (!audio || !track || microphone.capture) return
 
     stopPlayback()
-    setError('')
-    const url = URL.createObjectURL(track.file)
-    playback.current = { url, sectionId: track.sectionId, remaining }
-    audio.src = url
     onPlaybackSection(track.sectionId)
     setPlayingId(track.dialogueId)
+    if (track.kind === 'speech') {
+      const utterance = new SpeechSynthesisUtterance(track.text)
+      utterance.lang = 'ja-JP'
+      const japanese = window.speechSynthesis.getVoices().filter(({ lang }) => /^ja(?:[-_]|$)/i.test(lang))
+      utterance.voice = japanese.find(({ localService }) => localService) ?? japanese[0] ?? null
+      const current: Playback = { kind: 'speech', utterance, sectionId: track.sectionId, remaining }
+      playback.current = current
+      setPlaybackStatus(`セリフ ${track.number} を読み上げ中`)
+      utterance.onend = () => { if (playback.current === current) nextTrack() }
+      const speechFailed = () => {
+        if (playback.current !== current) return
+        setError(`セリフ ${track.number} を読み上げられませんでした。端末の日本語音声設定を確認するか、音声を登録してください。`)
+        nextTrack()
+      }
+      utterance.onerror = speechFailed
+      try {
+        window.speechSynthesis.speak(utterance)
+      } catch {
+        queueMicrotask(speechFailed)
+      }
+      return
+    }
+
+    const url = URL.createObjectURL(track.file)
+    const current: Playback = { kind: 'audio', url, sectionId: track.sectionId, remaining }
+    playback.current = current
+    audio.src = url
     setPlaybackStatus(`セリフ ${track.number} を再生中`)
     void audio.play().catch(() => {
-      if (playback.current?.url === url) {
+      if (playback.current === current) {
         stopPlayback()
         setError('音声を再生できませんでした。再生ボタンを押し直すか、対応する音声ファイルに差し替えてください。')
       }
     })
+  }
+
+  function startPlayback(queue: Track[]) {
+    setError('')
+    playTracks(queue)
   }
 
   function nextTrack() {
@@ -166,19 +215,23 @@ export function Practice({ script, section, onPlaybackSection, onUpdate }: Pract
           </div>
         </div>
         <div className="actions playback-actions">
-          <button className="primary" type="button" disabled={!tracks.length || !!microphone.capture}
-            onClick={() => playTracks(tracks)}>▶ ここから連続再生</button>
+          <button className="primary" type="button" disabled={!tracks.size || !!microphone.capture}
+            onClick={() => startPlayback([...tracks.values()])}>▶ ここから連続再生</button>
           <button type="button" disabled={!playingId} onClick={() => stopPlayback('再生を停止しました。')}>停止</button>
           <button type="button" aria-pressed={hidden} disabled={!section.entries.some(isDialogue)}
             onClick={() => setHidden(!hidden)}>{hidden ? 'セリフを表示' : 'セリフを隠す'}</button>
         </div>
         <p className="muted playback-note" role="status">
-          {playbackStatus || '音声が登録されたセリフを、選択中のセクションから台本順に再生します。'}
+          {playbackStatus || (speechSupported
+            ? '選択中のセクションから台本順に再生し、音声未登録のセリフは読み上げます。'
+            : 'このブラウザでは読み上げを利用できないため、登録済みの音声を台本順に再生します。')}
         </p>
       </section>
 
-      <audio ref={player} onEnded={nextTrack} onError={() => {
-        if (playback.current && player.current?.error) {
+      <audio ref={player} onEnded={() => {
+        if (playback.current?.kind === 'audio' && player.current?.ended) nextTrack()
+      }} onError={() => {
+        if (playback.current?.kind === 'audio' && player.current?.error) {
           stopPlayback()
           setError('音声の読み込みに失敗しました。対応する音声ファイルに差し替えてください。')
         }
@@ -201,6 +254,7 @@ export function Practice({ script, section, onPlaybackSection, onUpdate }: Pract
 
           const number = ++dialogueNumber
           const file = recordings?.get(entry.id)
+          const track = tracks.get(entry.id)
           const playing = playingId === entry.id
           const capture = microphone.capture?.dialogueId === entry.id ? microphone.capture : null
           return (
@@ -214,10 +268,10 @@ export function Practice({ script, section, onPlaybackSection, onUpdate }: Pract
               </p>
               <div className="recording-row">
                 <div className="actions">
-                  <button type="button" disabled={!file || !!microphone.capture} aria-label={`セリフ ${number} を再生`}
+                  <button type="button" disabled={!track || !!microphone.capture} aria-label={`セリフ ${number} を再生`}
                     onClick={() => {
-                      if (file) playTracks([{ dialogueId: entry.id, sectionId: section.id, number, file }])
-                    }}>▶ 再生</button>
+                      if (track) startPlayback([track])
+                    }}>{track?.kind === 'speech' ? '▶ 読み上げ' : '▶ 再生'}</button>
                   <label className="upload-button">
                     <span>{file ? '音声を差し替え' : '音声を登録'}</span>
                     <input type="file" accept="audio/*,.m4a,.webm,.opus" disabled={saving || !recordings || !!microphone.capture}

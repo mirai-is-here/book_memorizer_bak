@@ -207,8 +207,9 @@ export function App() {
           {script && section && (
             <Practice key={script.id} script={script} section={section} onUpdate={updateScript}
               onPlaybackSection={(id) => {
-                if (id === section.id) return
-                window.history.replaceState(null, '', scriptHref(script.id, id))
+                const href = scriptHref(script.id, id)
+                if (window.location.hash === href) return
+                window.history.replaceState(null, '', href)
                 setRoute(readRoute())
               }} />
           )}
