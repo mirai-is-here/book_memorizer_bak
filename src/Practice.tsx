@@ -1,10 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { isDialogue, loadRecordings, saveRecording, updateSection, practiceDate, type Script, type Section } from './library'
+import { deleteRecording, isDialogue, loadRecordings, saveRecording, updateSection, practiceDate, type Script, type Section } from './library'
 import { useDialogueRecorder } from './useDialogueRecorder'
 
 type Track = {
   dialogueId: string
-  sectionId: string
   number: number
 } & ({ kind: 'audio'; file: File } | { kind: 'speech'; text: string })
 
@@ -33,14 +32,13 @@ function releaseSource(audio: HTMLAudioElement | null, current: Playback | null)
 interface PracticeProps {
   script: Script
   section: Section
-  onPlaybackSection: (id: string) => void
   onUpdate: (script: Script) => void
 }
 
-export function Practice({ script, section, onPlaybackSection, onUpdate }: PracticeProps) {
+export function Practice({ script, section, onUpdate }: PracticeProps) {
   // Recording keys stay the same when a learning record is updated.
-  const dialogues = script.sections.flatMap(({ entries, id }, sectionIndex) => entries.filter(isDialogue)
-    .map((entry) => ({ entry, sectionId: id, sectionIndex })))
+  const dialogues = script.sections.flatMap(({ entries }, sectionIndex) => entries.filter(isDialogue)
+    .map((entry) => ({ entry, sectionIndex })))
   const [originalDialogues] = useState(() => dialogues.map(({ entry }) => entry))
   const [recordings, setRecordings] = useState<Map<string, File> | null>(null)
   const [saving, setSaving] = useState(false)
@@ -75,9 +73,9 @@ export function Practice({ script, section, onPlaybackSection, onUpdate }: Pract
   const selectedIndex = script.sections.findIndex(({ id }) => id === section.id)
   const tracks = new Map<string, Track>()
   if (recordings) {
-    for (const [index, { entry, sectionId, sectionIndex }] of dialogues.entries()) {
-      if (sectionIndex < selectedIndex) continue
-      const details = { dialogueId: entry.id, sectionId, number: index + 1 }
+    for (const [index, { entry, sectionIndex }] of dialogues.entries()) {
+      if (sectionIndex !== selectedIndex) continue
+      const details = { dialogueId: entry.id, number: index + 1 }
       const file = recordings.get(entry.id)
       if (file) {
         tracks.set(entry.id, { ...details, kind: 'audio', file })
@@ -107,14 +105,13 @@ export function Practice({ script, section, onPlaybackSection, onUpdate }: Pract
     if (!audio || !track || microphone.capture) return
 
     stopPlayback()
-    onPlaybackSection(track.sectionId)
     setPlayingId(track.dialogueId)
     if (track.kind === 'speech') {
       const utterance = new SpeechSynthesisUtterance(track.text)
       utterance.lang = 'ja-JP'
       const japanese = window.speechSynthesis.getVoices().filter(({ lang }) => /^ja(?:[-_]|$)/i.test(lang))
       utterance.voice = japanese.find(({ localService }) => localService) ?? japanese[0] ?? null
-      const current: Playback = { kind: 'speech', utterance, sectionId: track.sectionId, remaining }
+      const current: Playback = { kind: 'speech', utterance, sectionId: section.id, remaining }
       playback.current = current
       setPlaybackStatus(`セリフ ${track.number} を読み上げ中`)
       utterance.onend = () => { if (playback.current === current) nextTrack() }
@@ -133,7 +130,7 @@ export function Practice({ script, section, onPlaybackSection, onUpdate }: Pract
     }
 
     const url = URL.createObjectURL(track.file)
-    const current: Playback = { kind: 'audio', url, sectionId: track.sectionId, remaining }
+    const current: Playback = { kind: 'audio', url, sectionId: section.id, remaining }
     playback.current = current
     audio.src = url
     setPlaybackStatus(`セリフ ${track.number} を再生中`)
@@ -185,6 +182,27 @@ export function Practice({ script, section, onPlaybackSection, onUpdate }: Pract
     }
   }
 
+  async function removeAudio(dialogueId: string, number: number) {
+    if (!recordings?.has(dialogueId) || saving || microphone.capture) return
+    if (!window.confirm(`セリフ ${number} の登録音声を削除しますか？`)) return
+
+    setSaving(true)
+    setError('')
+    try {
+      await deleteRecording(dialogueId)
+      setRecordings((files) => {
+        const next = new Map(files)
+        next.delete(dialogueId)
+        return next
+      })
+      stopPlayback('登録音声を削除しました。')
+    } catch {
+      setError('登録音声を削除できませんでした。もう一度お試しください。')
+    } finally {
+      setSaving(false)
+    }
+  }
+
   async function record(sectionId: string, action: 'practice' | 'toggle-memorized') {
     if (saving) return
 
@@ -216,15 +234,15 @@ export function Practice({ script, section, onPlaybackSection, onUpdate }: Pract
         </div>
         <div className="actions playback-actions">
           <button className="primary" type="button" disabled={!tracks.size || !!microphone.capture}
-            onClick={() => startPlayback([...tracks.values()])}>▶ ここから連続再生</button>
+            onClick={() => startPlayback([...tracks.values()])}>▶ このセクションを連続再生</button>
           <button type="button" disabled={!playingId} onClick={() => stopPlayback('再生を停止しました。')}>停止</button>
           <button type="button" aria-pressed={hidden} disabled={!section.entries.some(isDialogue)}
             onClick={() => setHidden(!hidden)}>{hidden ? 'セリフを表示' : 'セリフを隠す'}</button>
         </div>
         <p className="muted playback-note" role="status">
           {playbackStatus || (speechSupported
-            ? '選択中のセクションから台本順に再生し、音声未登録のセリフは読み上げます。'
-            : 'このブラウザでは読み上げを利用できないため、登録済みの音声を台本順に再生します。')}
+            ? 'このセクション内を台本順に再生し、音声未登録のセリフは読み上げます。'
+            : 'このブラウザでは読み上げを利用できないため、このセクション内の登録済み音声を再生します。')}
         </p>
       </section>
 
@@ -296,6 +314,11 @@ export function Practice({ script, section, onPlaybackSection, onUpdate }: Pract
                   )}
                   {capture && capture.phase !== 'saving' && (
                     <button type="button" onClick={microphone.cancel}>録音をキャンセル</button>
+                  )}
+                  {file && (
+                    <button type="button" aria-label={`セリフ ${number} の登録音声を削除`}
+                      disabled={saving || !!microphone.capture}
+                      onClick={() => void removeAudio(entry.id, number)}>音声を削除</button>
                   )}
                 </div>
                 <span className="recording-name muted" title={file?.name}>

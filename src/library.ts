@@ -287,3 +287,10 @@ export async function saveRecording(sectionId: string, file: File): Promise<void
   transaction.objectStore('recordings').put(recording)
   await finishWrite(transaction)
 }
+
+export async function deleteRecording(dialogueId: string): Promise<void> {
+  const database = await openDatabase()
+  const transaction = database.transaction('recordings', 'readwrite')
+  transaction.objectStore('recordings').delete(dialogueId)
+  await finishWrite(transaction)
+}

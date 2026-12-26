@@ -205,13 +205,7 @@ export function App() {
           {scripts && route.page === 'new' && <ScriptForm onCreate={openScript} />}
           {script && !sectionId && <ScriptOverview key={script.id} script={script} onUpdate={updateScript} />}
           {script && section && (
-            <Practice key={script.id} script={script} section={section} onUpdate={updateScript}
-              onPlaybackSection={(id) => {
-                const href = scriptHref(script.id, id)
-                if (window.location.hash === href) return
-                window.history.replaceState(null, '', href)
-                setRoute(readRoute())
-              }} />
+            <Practice key={script.id} script={script} section={section} onUpdate={updateScript} />
           )}
         </div>
       </main>
