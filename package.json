@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "vite",
     "typecheck": "tsc --noEmit",
-    "build": "vite build",
+    "build": "vite build --mode production",
+    "build:dev": "vite build --mode development --outDir dist-dev",
     "preview": "vite preview",
     "test:build": "node --test tests/pages-build.test.mjs"
   },

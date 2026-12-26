@@ -1,4 +1,6 @@
 import { createRoot } from 'react-dom/client'
+import { App } from './App'
+import './styles.css'
 
 const root = document.getElementById('root')
 
@@ -6,8 +8,4 @@ if (!root) {
   throw new Error('Missing application root')
 }
 
-createRoot(root).render(
-  <main>
-    <h1>台本暗記アプリ</h1>
-  </main>,
-)
+createRoot(root).render(<App />)
